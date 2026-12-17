@@ -1,7 +1,14 @@
 # Deploying ShiftSafe to AWS
 
-**Status: not deployed.** Nothing in this repository has been deployed to AWS. The steps below have not yet been run
-against a real account. What *has* been checked locally:
+[ShiftSafe on AWS](https://main.d3egmt8ynmk18k.amplifyapp.com) runs v2.1. The v3 redesign is available on the feature branch for review. Amplify uses manual ZIP releases, so pushing a branch leaves the live site unchanged.
+
+The existing Mumbai backend uses the `shiftsafe` stack. The `shiftsafe-hosting` stack serves the static app. The initial deployment used CloudFormation with packaged Lambda code. Scheduled refresh stays disabled. The HTTP API allows the Amplify origin.
+
+For a frontend update, build with `VITE_API_BASE_URL=https://pzbpxxu506.execute-api.ap-south-1.amazonaws.com npm run build:web`. Archive the contents of `dist/web` with `index.html` at the root. Before publishing, retain the previous ZIP for rollback. After publishing, test a fresh browser and a returning PWA, including forecast, plan save, reload and removal. A separate preview origin needs its own CORS permission.
+
+## Fresh installation
+
+Use a distinct stack name in all examples below when testing alongside the existing deployment. The steps describe the repository SAM template. Local checks include the following.
 
 - `cfn-lint template.yaml` passes (it understands the SAM transform). The SAM CLI itself was not installed on the
   development machine, so `sam validate --lint` has not been run; do that first (step 0).
@@ -170,7 +177,7 @@ Point the local app at the deployed API to check the frontend configuration (no 
 VITE_API_BASE_URL="https://YOUR-API-ID.execute-api.ap-south-1.amazonaws.com" npm run dev:web
 ```
 
-## Verification checklist (still to do in a real account)
+## Verification checklist for a fresh installation
 
 - [ ] `sam deploy` creates the HTTP API, both functions, the table, both log groups and the (disabled) schedule.
 - [ ] `/api/health` reports DynamoDB storage.

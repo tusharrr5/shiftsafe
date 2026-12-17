@@ -4,7 +4,7 @@
 |---|---|
 | `npm run typecheck` | TypeScript (strict, `noUncheckedIndexedAccess`) over all code and tests |
 | `npm test` | 146 Vitest tests in 10 files |
-| `npm run test:e2e` | 24 Playwright tests in Chromium (starts `npm run dev` if it is not already running) |
+| `npm run test:e2e` | 35 Playwright tests in Chromium (starts `npm run dev` if it is not already running) |
 | `npm run build` | Web build with service worker, and both Lambda bundles |
 | `npm run invoke:lambda` | The built API Lambda bundle, called with API Gateway v2 events |
 | `cfn-lint template.yaml` | CloudFormation and SAM template lint (install cfn-lint separately) |
@@ -33,15 +33,9 @@ npx playwright install chromium
 
 ## Browser tests (Playwright, `e2e/shiftsafe.spec.ts`)
 
-At **320×568, 375×812, 390×844, 430×932, 768×1024 and 1440×900**:
+The English and Hindi fog scenarios visit all four screens at 320×568, 375×812, 390×844, 430×932, 768×1024, 1024×768, 1280×800, 1440×900 and 1920×1080. Checks include page width, the recommended break, the main benefit and the five comparison rows.
 
-- the dense-fog demo renders the shift, and the comparison summary shows the main improvement, both times and the
-  key numbers (4 → 2 high-concern, 6 → 4 low-visibility, 8 h) **above the bottom navigation on phones**, with the
-  details (5 candidate rows) behind "Compare every start time"; "Use suggested shift" moves the selection; the product
-  name is readable from 375 px; and **the page never scrolls sideways**;
-- Hindi renders and sets `<html lang="hi">` with no sideways scrolling.
-
-Behaviour at 390×844:
+Additional checks cover dragging, keyboard selection, browser history, theme persistence, editing shift duration and saving the recommended shift.
 
 - a failed forecast request shows an honest error and no forecast line;
 - save → simulate a forecast update → the change report (the break moves from 8:00 to 9:00 am) → accept;
@@ -50,22 +44,17 @@ Behaviour at 390×844:
 - the break recommendation has a contrast ratio of at least 4.5:1 (WCAG AA) from the first paint;
 - "Already working": no alternative can be chosen and the slider never lands on an unavailable time;
 - fixed shift: nothing is moved;
-- Replan on the active-shift demo: three options, a confirmation step, cancel changes nothing, confirm saves;
+- Replan on the active-shift demo: available options, a confirmation step, cancel changes nothing, confirm saves;
 - the overnight demo crosses midnight;
 - the Hindi voice briefing shows its sections as text;
 - offline: the forecast line says it is not current;
 - a forecast older than 6 hours gives no weather advice.
 
-The tests write the screenshots in `docs/screenshots`. They use the labelled demo scenarios so results do not depend on
-the weather, and they run with reduced motion.
+The offline and stale tests intercept forecast requests with local fixtures. The browser suite uses reduced motion.
 
-## Last local run
+## Local verification
 
-On macOS with Node 24.11.1: typecheck passed; 146/146 Vitest tests passed; 24/24 Playwright tests passed; the build
-succeeded (web JS 424 KB, 141 KB gzipped; API Lambda 41.3 KB; refresh Lambda 8.8 KB; 20 precached files);
-`invoke:lambda` succeeded (fog demo: `shift_later` to 08:00–16:00, high-concern hours 4 → 2, v2 plan saved and read
-back; active-shift demo: Replan pause option saved and read back; another session got 401); cfn-lint returned no errors
-or warnings. The SAM CLI was not installed, so `sam validate` was not run.
+146 Vitest tests and 35 Chromium tests passed, along with type checking, production builds and local Lambda invocation. The browser runs used a local API and a custom Chromium path. A local mobile Lighthouse run with simulated fog scored 85 performance, 100 accessibility, 100 best practices and 100 SEO. Layout shift was zero. The scores do not measure the live AWS deployment.
 
 ## Not covered by automated tests
 

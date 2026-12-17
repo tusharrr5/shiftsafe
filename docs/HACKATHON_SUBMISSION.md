@@ -12,9 +12,9 @@ time can move, whether starting an hour or two earlier or later would avoid the 
 - An **hour-by-hour shift view** of visibility, feels-like temperature, gusts, PM2.5 and US AQI, where each flagged hour shows the exact rule it crossed (for example "below 200 m, the IMD dense-fog range").
 - A **practical break suggestion** that never starts in the past and avoids the first and last hour.
 - The **Adaptive Shift Optimizer**: for a rider with ±1 to ±3 hours of flexibility, it evaluates every whole-hour start that keeps the same working hours. It ranks them with a published rule (fewer high-concern hours → lower condition score → smaller change → earlier start), and recommends a move only when it clearly helps. Missing data is never treated as calm.
-- An **original vs suggested comparison** that leads with the most important improvement, both times, a compact before/after hour strip and the counts that changed, with the assumptions stated. A shift map, a what-if slider and side-by-side cards are one tap away. Unavailable start times are marked and can't be chosen.
+- The **Shift Window** lets a rider drag an eight-hour shift across the forecast. In the dense fog simulation, moving the start from 6 am to 8 am changes four high-concern hours to two.
 - **ShiftSafe Replan** for a shift already underway: it judges only the hours not yet worked and offers to keep the schedule, move the remaining break, or pause and finish later within the rider's own flexibility. Every change needs a confirmation, and completed work or past breaks never move.
-- A one-question **quick setup** (Fixed, Flexible, Already working) instead of onboarding.
+- Four screens separate the daily overview, planning, comparison and saved plans.
 - **Forecast change detection** for saved plans, which never compares simulated data with real data.
 - A **Hindi voice briefing** in five short sections (on request only), an **offline mode** that labels old data and never caches API responses in the service worker, and a **shareable summary**.
 
@@ -33,21 +33,20 @@ planning heuristic, never as a risk percentage. There are no names, phone number
 Both functions are limited to GetItem, PutItem and DeleteItem on the one table. The same core runs locally with a file
 store, so `npm run dev` needs no AWS credentials.
 
-**Status.** The stack has **not been deployed** yet. The template passes cfn-lint, and the built Lambda bundle is
-exercised locally. Deployment steps and a verification checklist are in `docs/AWS_DEPLOYMENT.md`.
+[ShiftSafe on AWS](https://main.d3egmt8ynmk18k.amplifyapp.com) runs v2.1. The v3 redesign is available on the feature branch for review. Amplify uses manual ZIP releases, so pushing a branch leaves the live site unchanged.
 
 **Quality.**
 - 146 unit and API tests (optimizer ranking and tie-breaks, coverage rules, overnight shifts, in-progress and expired breaks, forecast changes, Replan, stale-check and save guards, simulation isolation, session isolation, scheduled refresh lock and retry, and the same results under four device timezones).
-- 24 Playwright browser tests at six viewports from 320 px to 1440 px, in English and Hindi, including a WCAG AA contrast check on the break recommendation.
+- 35 Playwright browser tests across nine sizes from 320 px to 1920 px, in English and Hindi, including a WCAG AA contrast check on the break recommendation.
 - Typecheck, tests and the production build all pass.
 
 **Data.** Weather data by Open-Meteo.com (CC BY 4.0). Air quality: Open-Meteo using Copernicus Atmosphere Monitoring
 Service (CAMS) forecasts. US AQI is labelled as the US EPA scale, not India's CPCB AQI.
 
-**Limitations.** City-level model forecasts; app-chosen cold and gust cues; no user testing yet; not yet deployed. Full
+**Limitations.** City-level model forecasts; app-chosen cold and gust cues; no user testing yet. Full
 list: `docs/KNOWN_LIMITATIONS.md`.
 
-**AI tool disclosure.** ChatGPT (OpenAI) was used for planning: the idea, problem framing, scope and build brief.
+**AI tool disclosure.** ChatGPT (OpenAI) was used for planning: the idea, problem framing, scope and build brief. ChatGPT also helped finish the v3 styling, browser tests, release checks and documentation.
 Claude Code (Anthropic) was used as a coding assistant to implement the app, tests and documentation from that brief, and
 to review the UI in a browser. The team directed, reviewed and ran the work. No AI-generated users, results or data are
 presented as real.

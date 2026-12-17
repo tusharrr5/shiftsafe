@@ -108,7 +108,6 @@ export function Compare({ p }: { p: Planner }) {
       <div className="page-head with-tag">
         <div>
           <h1 className="page-title" tabIndex={-1}>{t('compareTitle')}</h1>
-          <p className="page-sub">{t('compareSub')}</p>
         </div>
         {simulated && <span className="tag">{t('simulatedTag')}</span>}
       </div>
