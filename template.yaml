@@ -1,0 +1,108 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  ShiftSafe API — winter shift planner for delivery riders in Delhi NCR.
+  HTTP API -> one Lambda (Node.js 22, arm64) -> one DynamoDB table (on-demand, TTL).
+  Build the code first: `npm run build:lambda` (writes dist/lambda/).
+
+Parameters:
+  AllowedOrigin:
+    Type: String
+    Default: '*'
+    Description: >
+      Browser origin allowed by CORS, e.g. https://main.d123.amplifyapp.com.
+      Use '*' only for testing. No cookies are used; sessions are bearer tokens.
+
+Resources:
+  ShiftSafeTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref AllowedOrigin
+        AllowMethods: [GET, POST, PUT, DELETE, OPTIONS]
+        AllowHeaders: [content-type, authorization]
+        MaxAge: 600
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: dist/lambda/
+      Handler: index.handler
+      Runtime: nodejs22.x
+      Architectures: [arm64]
+      MemorySize: 256
+      Timeout: 15
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref ShiftSafeTable
+          STORAGE: dynamodb
+          FORECAST_CACHE_MINUTES: '20'
+      Policies:
+        # Least privilege: only the three item-level actions the code uses, on this one table.
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:DeleteItem
+              Resource: !GetAtt ShiftSafeTable.Arn
+      Events:
+        Health:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /api/health, Method: GET }
+        Forecast:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /api/forecast, Method: GET }
+        Session:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /api/session, Method: POST }
+        PlanGet:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /api/plan, Method: GET }
+        PlanPut:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /api/plan, Method: PUT }
+        PlanDelete:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /api/plan, Method: DELETE }
+
+  ApiFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${ApiFunction}
+      RetentionInDays: 7
+
+Outputs:
+  ApiUrl:
+    Description: Base URL for VITE_API_BASE_URL
+    Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}
+  TableName:
+    Description: DynamoDB table (sessions, saved breaks, forecast cache)
+    Value: !Ref ShiftSafeTable
+  FunctionName:
+    Description: Lambda function name (for logs in the demo)
+    Value: !Ref ApiFunction
