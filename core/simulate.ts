@@ -1,5 +1,5 @@
 import { shiftSlots } from './analysis.js';
-import { addMinutesLocal } from './time.js';
+import { addMinutesLocal, fromIstLocal } from './time.js';
 import type { CityId, HourPoint, ShiftSpec } from './types.js';
 
 /**
@@ -102,4 +102,64 @@ export function simulateGaps(shift: ShiftSpec, city: CityId): HourPoint[] {
     usAqi: null,
     visibilityM: slots.has(p.time) ? null : p.visibilityM,
   }));
+}
+
+/* ------------------------------------------------------------------------------------------
+ * v2 demo scenarios. Unlike simulateFog above (kept for compatibility), these are defined by
+ * IST clock time, not by the selected shift, so every candidate shift the optimizer compares
+ * sees the SAME simulated weather. All are deterministic and always labelled "simulated".
+ * ---------------------------------------------------------------------------------------- */
+
+export type DemoScenario = 'normal' | 'fog' | 'fog_update' | 'gaps' | 'overnight' | 'active';
+
+/** Visibility (m) by IST hour for each foggy scenario. Hours not listed use the normal profile. */
+const FOG_BY_HOUR: Record<'fog' | 'fog_update' | 'overnight', Record<number, number>> = {
+  // Dense fog (< 200 m) 6–9 am, peaking at 8 am.
+  fog: { 4: 900, 5: 450, 6: 160, 7: 70, 8: 60, 9: 150, 10: 500, 11: 950 },
+  // A later "revision" of the same forecast: the fog lingers about an hour longer.
+  fog_update: { 5: 600, 6: 300, 7: 150, 8: 70, 9: 60, 10: 120, 11: 400, 12: 900 },
+  // Fog building after midnight, densest 3–6 am.
+  overnight: { 1: 700, 2: 350, 3: 150, 4: 80, 5: 60, 6: 90, 7: 400, 8: 900 },
+};
+
+/**
+ * "Shift already underway" demo: the app starts the shift 2 hours before the current hour, so
+ * fog is defined relative to the SHIFT START (hours after start → visibility). Dense fog arrives
+ * in the shift's 4th and 5th hours, i.e. about one to two hours after "now".
+ */
+const ACTIVE_BY_OFFSET: Record<number, number> = { 2: 900, 3: 150, 4: 60, 5: 300, 6: 900 };
+
+export function simulateScenario(id: DemoScenario, shift: ShiftSpec, city: CityId): HourPoint[] {
+  const base = simulateClear(shift, city);
+  if (id === 'normal') return base;
+  if (id === 'active') {
+    const first = `${shift.date}T${String(shift.startHour).padStart(2, '0')}:00`;
+    return base.map((p) => {
+      const k = Math.round((fromIstLocal(p.time).getTime() - fromIstLocal(first).getTime()) / 3_600_000);
+      const vis = ACTIVE_BY_OFFSET[k];
+      if (vis === undefined) return p;
+      return { ...p, visibilityM: Math.min(vis, p.visibilityM ?? vis), humidityPct: vis < 200 ? 98 : 94,
+        pm25: p.pm25 === null ? null : Math.round(p.pm25 * (vis < 200 ? 1.3 : 1.1)) };
+    });
+  }
+  if (id === 'gaps') {
+    // Visibility missing 7 am – 1 pm every day, and the air-quality feed entirely unavailable.
+    return base.map((p) => {
+      const h = hourOf(p.time);
+      return { ...p, pm25: null, pm10: null, usAqi: null, visibilityM: h >= 7 && h <= 13 ? null : p.visibilityM };
+    });
+  }
+  const profile = FOG_BY_HOUR[id];
+  return base.map((p) => {
+    const vis = profile[hourOf(p.time)];
+    if (vis === undefined) return p;
+    const dense = vis < 200;
+    return {
+      ...p,
+      visibilityM: Math.min(vis, p.visibilityM ?? vis),
+      humidityPct: dense ? 98 : 94,
+      // Fog traps pollution near the ground.
+      pm25: p.pm25 === null ? null : Math.round(p.pm25 * (dense ? 1.3 : 1.1)),
+    };
+  });
 }

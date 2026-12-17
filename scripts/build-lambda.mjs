@@ -3,10 +3,15 @@
 import { build } from 'esbuild';
 import { mkdir, writeFile, stat } from 'node:fs/promises';
 
-await mkdir('dist/lambda', { recursive: true });
+const targets = [
+  ['lambda/handler.ts', 'dist/lambda'],
+  ['lambda/refresh-handler.ts', 'dist/lambda-refresh'],
+];
+for (const [entry, dir] of targets) {
+await mkdir(dir, { recursive: true });
 await build({
-  entryPoints: ['lambda/handler.ts'],
-  outfile: 'dist/lambda/index.mjs',
+  entryPoints: [entry],
+  outfile: `${dir}/index.mjs`,
   bundle: true,
   platform: 'node',
   target: 'node22',
@@ -16,6 +21,7 @@ await build({
   external: ['@aws-sdk/*'],
   logLevel: 'warning',
 });
-await writeFile('dist/lambda/package.json', JSON.stringify({ type: 'module' }) + '\n');
-const { size } = await stat('dist/lambda/index.mjs');
-console.log(`Lambda bundle: dist/lambda/index.mjs (${(size / 1024).toFixed(1)} KiB)`);
+await writeFile(`${dir}/package.json`, JSON.stringify({ type: 'module' }) + '\n');
+const { size } = await stat(`${dir}/index.mjs`);
+console.log(`Lambda bundle: ${dir}/index.mjs (${(size / 1024).toFixed(1)} KiB)`);
+}

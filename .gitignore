@@ -7,3 +7,5 @@ dist/
 samconfig.toml
 *.log
 .DS_Store
+test-results
+playwright-report

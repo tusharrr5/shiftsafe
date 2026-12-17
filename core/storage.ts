@@ -15,6 +15,8 @@ export interface Store {
   get<T>(key: string): Promise<StoredItem<T> | null>;
   put<T>(key: string, value: T, ttlSeconds: number): Promise<void>;
   delete(key: string): Promise<void>;
+  /** Write only if the key is absent or expired. Returns false if someone else holds it (used as a lock). */
+  putIfAbsent<T>(key: string, value: T, ttlSeconds: number): Promise<boolean>;
 }
 
 export class MemoryStore implements Store {
@@ -44,6 +46,12 @@ export class MemoryStore implements Store {
   async delete(key: string): Promise<void> {
     this.items.delete(key);
     await this.persist();
+  }
+
+  async putIfAbsent<T>(key: string, value: T, ttlSeconds: number): Promise<boolean> {
+    if (await this.get(key)) return false;
+    await this.put(key, value, ttlSeconds);
+    return true;
   }
 
   /** Hook for subclasses that persist to disk. */

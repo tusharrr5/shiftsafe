@@ -2,8 +2,10 @@ AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: >
   ShiftSafe API — winter shift planner for delivery riders in Delhi NCR.
-  HTTP API -> one Lambda (Node.js 22, arm64) -> one DynamoDB table (on-demand, TTL).
-  Build the code first: `npm run build:lambda` (writes dist/lambda/).
+  HTTP API -> API Lambda (Node.js 22, arm64) -> one DynamoDB table (on-demand, TTL) -> Open-Meteo.
+  Optional: EventBridge Scheduler -> refresh Lambda keeps the shared city forecast cache warm
+  (created DISABLED; enable with ScheduledRefresh=ENABLED).
+  Build the code first: `npm run build:lambda` (writes dist/lambda/ and dist/lambda-refresh/).
 
 Parameters:
   AllowedOrigin:
@@ -12,6 +14,14 @@ Parameters:
     Description: >
       Browser origin allowed by CORS, e.g. https://main.d123.amplifyapp.com.
       Use '*' only for testing. No cookies are used; sessions are bearer tokens.
+
+  ScheduledRefresh:
+    Type: String
+    Default: DISABLED
+    AllowedValues: [ENABLED, DISABLED]
+    Description: >
+      State of the EventBridge Scheduler schedule that refreshes the 3 city forecasts every
+      15 minutes (about 576 Open-Meteo calls a day, well within the free non-commercial limit).
 
 Resources:
   ShiftSafeTable:
@@ -96,6 +106,49 @@ Resources:
       LogGroupName: !Sub /aws/lambda/${ApiFunction}
       RetentionInDays: 7
 
+  RefreshFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Refreshes the shared city forecast cache (EventBridge Scheduler target)
+      CodeUri: dist/lambda-refresh/
+      Handler: index.handler
+      Runtime: nodejs22.x
+      Architectures: [arm64]
+      MemorySize: 256
+      Timeout: 60
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref ShiftSafeTable
+      Policies:
+        # Least privilege: item reads/writes on this table only (DeleteItem releases the run lock).
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:DeleteItem
+              Resource: !GetAtt ShiftSafeTable.Arn
+      Events:
+        RefreshSchedule:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: rate(15 minutes)
+            State: !Ref ScheduledRefresh
+            FlexibleTimeWindow:
+              Mode: 'OFF'
+            RetryPolicy:
+              # The function retries each city once itself; do not re-run the whole batch.
+              MaximumRetryAttempts: 0
+              MaximumEventAgeInSeconds: 300
+
+  RefreshFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${RefreshFunction}
+      RetentionInDays: 7
+
 Outputs:
   ApiUrl:
     Description: Base URL for VITE_API_BASE_URL
@@ -106,3 +159,6 @@ Outputs:
   FunctionName:
     Description: Lambda function name (for logs in the demo)
     Value: !Ref ApiFunction
+  RefreshFunctionName:
+    Description: Scheduled refresh Lambda (invoke manually with `sam remote invoke RefreshFunction`)
+    Value: !Ref RefreshFunction

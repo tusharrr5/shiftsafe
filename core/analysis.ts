@@ -1,5 +1,5 @@
 import { FACTOR_WEIGHT, levelFor } from './thresholds.js';
-import { addMinutesLocal, fromIstLocal } from './time.js';
+import { addMinutesLocal, fromIstLocal, toIstLocal } from './time.js';
 import type {
   BreakSuggestion, Comparison, Factor, HourAssessment, HourPoint, Level, Reason, ShiftAnalysis, ShiftSpec,
 } from './types.js';
@@ -95,9 +95,15 @@ export function compareToShift(hour: HourAssessment, hours: HourAssessment[]): C
   return out;
 }
 
-function suggestBreak(hours: HourAssessment[], breakMinutes: number): BreakSuggestion {
+/** Next 5-minute mark at or after `now`, as IST local time. */
+export function ceilToFiveMinutes(now: Date): string {
+  const step = 5 * 60_000;
+  return toIstLocal(new Date(Math.ceil(now.getTime() / step) * step));
+}
+
+function suggestBreak(hours: HourAssessment[], breakMinutes: number, now: Date): BreakSuggestion {
   const none = (note: BreakSuggestion['note']): BreakSuggestion => ({
-    kind: 'none', start: null, end: null, minutes: breakMinutes, comparisons: [], note,
+    kind: 'none', start: null, end: null, minutes: breakMinutes, comparisons: [], note, inProgress: false,
   });
   if (hours.length < 3) return none('short_shift');
 
@@ -112,10 +118,15 @@ function suggestBreak(hours: HourAssessment[], breakMinutes: number): BreakSugge
 
   const middleIdx = (hours.length - 1) / 2;
   const distMid = (h: HourAssessment) => Math.abs(hours.indexOf(h) - middleIdx);
-  const make = (h: HourAssessment, kind: BreakSuggestion['kind'], note: BreakSuggestion['note']) => ({
-    kind, start: h.time, end: addMinutesLocal(h.time, breakMinutes), minutes: breakMinutes,
-    comparisons: kind === 'worst_conditions' ? compareToShift(h, hours) : [], note,
-  });
+  const make = (h: HourAssessment, kind: BreakSuggestion['kind'], note: BreakSuggestion['note']): BreakSuggestion => {
+    // An hour already in progress must not produce a break that starts in the past.
+    const inProgress = fromIstLocal(h.time).getTime() < now.getTime();
+    const start = inProgress ? ceilToFiveMinutes(now) : h.time;
+    return {
+      kind, start, end: addMinutesLocal(start, breakMinutes), minutes: breakMinutes,
+      comparisons: kind === 'worst_conditions' ? compareToShift(h, hours) : [], note, inProgress,
+    };
+  };
 
   const scores = usable.map((h) => h.score);
   const max = Math.max(...scores);
@@ -163,8 +174,20 @@ export function analyzeShift(points: HourPoint[], shift: ShiftSpec, opts: Analyz
     hours,
     attentionCount: hours.filter((h) => standout[h.time] === 2).length,
     missingHours,
-    suggestion: suggestBreak(hours, opts.breakMinutes),
+    suggestion: suggestBreak(hours, opts.breakMinutes, opts.now),
     shiftWide,
     standout,
   };
+}
+
+/**
+ * A break is valid if it starts now or later, lies inside the shift, and has a supported length.
+ * Used to expire a break the rider picked earlier as time moves on.
+ */
+export function isBreakValid(breakStart: string, minutes: number, shift: ShiftSpec, now: Date): boolean {
+  const slots = shiftSlots(shift);
+  const startMs = fromIstLocal(breakStart).getTime();
+  const shiftStart = fromIstLocal(slots[0]!).getTime();
+  const shiftEnd = shiftStart + shift.durationHours * 3_600_000;
+  return startMs >= now.getTime() - 60_000 && startMs >= shiftStart && startMs + minutes * 60_000 <= shiftEnd;
 }
