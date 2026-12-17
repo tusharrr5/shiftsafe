@@ -31,7 +31,7 @@
 
 ## Verification
 
-- The v3 frontend awaits release and browser checks against the deployed API. Cold starts and scheduled refresh under real traffic have not been benchmarked.
+- The v3 production check covered a live city forecast, the simulated shift comparison, saving a plan, reloading and reviewing a simulated forecast change in Chrome. Physical phone checks are pending. Cold starts and scheduled refresh under real traffic have not been benchmarked.
 - Browser tests run in Chromium only. Safari and Firefox were not tested.
 - Revalidation when a backgrounded tab returns is wired to `visibilitychange`, `focus` and `pageshow`; it was not tested on a real phone that slept for hours.
 - The offline PWA was checked by inspecting the generated service worker, not by installing it on a phone.

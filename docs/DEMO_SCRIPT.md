@@ -1,6 +1,6 @@
 # ShiftSafe v3 demo
 
-Use the v3 branch locally until the redesigned build is published. Keep the simulated label visible. Hide account details and tokens.
+Open [ShiftSafe on AWS](https://main.d3egmt8ynmk18k.amplifyapp.com). Refresh once if an older app shell appears. Keep the simulated label visible. Hide account details and tokens.
 
 | Time | Action | Suggested narration |
 |---|---|---|

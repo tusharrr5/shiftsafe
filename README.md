@@ -12,7 +12,7 @@ For a shift that is **already underway**, it re-plans only the hours not yet wor
 > ShiftSafe is a planning aid. It does not guarantee safety, it is not medical advice, and its scores are heuristics,
 > not accident or health-risk probabilities.
 
-[ShiftSafe on AWS](https://main.d3egmt8ynmk18k.amplifyapp.com) runs v2.1. The v3 redesign is available on the feature branch for review. Amplify uses manual ZIP releases, so pushing a branch leaves the live site unchanged.
+[ShiftSafe on AWS](https://main.d3egmt8ynmk18k.amplifyapp.com) runs v3. Amplify deployment 2 published the frontend built from commit `edbfda1` on 17 December 2026. Amplify uses manual ZIP releases, so pushing a branch leaves the live site unchanged.
 
 ## Try the redesign
 

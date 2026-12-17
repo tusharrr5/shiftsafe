@@ -33,7 +33,7 @@ planning heuristic, never as a risk percentage. There are no names, phone number
 Both functions are limited to GetItem, PutItem and DeleteItem on the one table. The same core runs locally with a file
 store, so `npm run dev` needs no AWS credentials.
 
-[ShiftSafe on AWS](https://main.d3egmt8ynmk18k.amplifyapp.com) runs v2.1. The v3 redesign is available on the feature branch for review. Amplify uses manual ZIP releases, so pushing a branch leaves the live site unchanged.
+[ShiftSafe on AWS](https://main.d3egmt8ynmk18k.amplifyapp.com) runs v3. Amplify deployment 2 published the frontend built from commit `edbfda1` on 17 December 2026. Amplify uses manual ZIP releases, so pushing a branch leaves the live site unchanged.
 
 **Quality.**
 - 146 unit and API tests (optimizer ranking and tie-breaks, coverage rules, overnight shifts, in-progress and expired breaks, forecast changes, Replan, stale-check and save guards, simulation isolation, session isolation, scheduled refresh lock and retry, and the same results under four device timezones).
