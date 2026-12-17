@@ -13,6 +13,11 @@ const VIEWPORTS = [
 ];
 async function openDemo(page: Page, title: string) {
   await page.getByRole('button', { name: /demo/i }).first().click();
+  const scenarios = page.locator('.demo-list > li');
+  await expect(scenarios).toHaveCount(6);
+  await expect(scenarios.first()).toHaveCSS('list-style-type', 'none');
+  await expect(scenarios.nth(1)).toHaveCSS('border-top-width', '1px');
+  await expect(page.locator('.demo-list')).toHaveCSS('padding-inline-start', '0px');
   await page
     .getByRole('dialog')
     .getByRole('button', { name: new RegExp(title) })

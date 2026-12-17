@@ -31,8 +31,8 @@
 
 ## Verification
 
-- The v3 production check covered a live city forecast, the simulated shift comparison, saving a plan, reloading and reviewing a simulated forecast change in Chrome. Physical phone checks are pending. Cold starts and scheduled refresh under real traffic have not been benchmarked.
+- The v3 production check covered a live city forecast, the simulated shift comparison, saving a plan, reloading and reviewing a simulated forecast change in Chrome. The [Android test report summary](TESTING.md#android-device-check-and-menu-regression) covers Chrome on a Galaxy A14 5G. Cold starts and scheduled refresh under real traffic have not been benchmarked.
 - Browser tests run in Chromium only. Safari and Firefox were not tested.
 - Revalidation when a backgrounded tab returns is wired to `visibilitychange`, `focus` and `pageshow`; it was not tested on a real phone that slept for hours.
-- The offline PWA was checked by inspecting the generated service worker, not by installing it on a phone.
+- An offline reload passed on Android via DevTools. Installation and cold launch from the home screen remain unverified.
 - No user testing with riders has been done. There are no usage, accuracy or impact figures.

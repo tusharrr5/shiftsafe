@@ -56,10 +56,16 @@ The offline and stale tests intercept forecast requests with local fixtures. The
 
 146 Vitest tests and 35 Chromium tests passed, along with type checking, production builds and local Lambda invocation. The browser runs used a local API and a custom Chromium path. A local mobile Lighthouse run with simulated fog scored 85 performance, 100 accessibility, 100 best practices and 100 SEO. Layout shift was zero. The scores do not measure the live AWS deployment.
 
-## Not covered by automated tests
+## Android device check and menu regression
+
+On 17 December 2026 the project owner's test report recorded 12 passing checks on a Samsung Galaxy A14 5G running Chrome 158. It covered the four screens, six simulations, city switching, dragging the Shift Window, plan persistence and removal, Hindi speech activation and offline reload via DevTools. Speech activation alone cannot confirm how the audio sounded. There were no reported online request or console errors.
+
+The Android check identified stray list markers in the demo picker. For v3.0.1 the menu was checked separately in Chromium in English and Hindi at widths of 320, 375, 390, 430, 461, 768, 1024, 1280, 1440 and 1920 pixels. Each check verified six touch targets of at least 44 px in height, zero leading list padding, no markers, separators between rows and no horizontal overflow. The CSS patch was applied to the v3 production bundle with an updated stylesheet filename and service worker manifest. The Android run and full suite above predate this patch.
+
+## Outside the automated suite
 
 - Real AWS deployment (see [AWS_DEPLOYMENT.md](AWS_DEPLOYMENT.md)).
 - Speech output: voices vary by device and cannot be checked headlessly. The text version of the briefing is checked in Hindi.
-- Installing the PWA and going offline on a real phone. The generated service worker was inspected: it registers only the navigation route and excludes `/api/`.
+- Installing the PWA from Chrome and launching it from the home screen. The generated service worker was inspected: it registers only the navigation route and excludes `/api/`.
 - Browsers other than Chromium.
 - Returning to a backgrounded tab: the clock refresh on `visibilitychange` is wired in `useNow`, and the rules it triggers are unit-tested, but the event itself is not simulated in a browser test.

@@ -12,11 +12,13 @@ For a shift that is **already underway**, it re-plans only the hours not yet wor
 > ShiftSafe is a planning aid. It does not guarantee safety, it is not medical advice, and its scores are heuristics,
 > not accident or health-risk probabilities.
 
-[ShiftSafe on AWS](https://main.d3egmt8ynmk18k.amplifyapp.com) runs v3. Amplify deployment 2 published the frontend built from commit `edbfda1` on 17 December 2026. Amplify uses manual ZIP releases, so pushing a branch leaves the live site unchanged.
+[ShiftSafe on AWS](https://main.d3egmt8ynmk18k.amplifyapp.com) runs v3. [Submission write-up](docs/HACKATHON_SUBMISSION.md) · [Recording guide](docs/DEMO_SCRIPT.md) · [Android test results](docs/TESTING.md#android-device-check-and-menu-regression)
 
-## Try the redesign
+Amplify uses manual ZIP releases, so pushing a branch leaves the live site unchanged.
 
-Run `npm run dev` after installing dependencies. Open **Demo → Dense fog → Compare shifts**.
+## Try ShiftSafe
+
+Open the [live app](https://main.d3egmt8ynmk18k.amplifyapp.com/) and choose **Demo → Dense fog → Compare shifts**.
 Drag the Shift Window two hours to the right or focus it and press End.
 In this simulation the 6 am–2 pm shift has four high-concern hours. The 8 am–4 pm shift has two.
 Both shifts last eight hours. These counts describe modelled conditions, not a measured reduction in accidents.
@@ -185,7 +187,7 @@ As required by the event, here is how AI tools were used:
 
 - **ChatGPT** (OpenAI) was used for planning: shaping the idea, the problem framing, scope and feature list, and drafting the build brief. ChatGPT also helped finish the v3 styling, browser tests, release checks and documentation.
 - **Claude Code** (Anthropic) was used as a coding assistant to implement the app from that brief: the TypeScript core, React UI, AWS SAM template, tests and documentation, and to review the UI in a browser at several screen sizes.
-- The team reviewed, ran and directed the work. All thresholds and data sources are cited to their public sources in [docs/ALGORITHM.md](docs/ALGORITHM.md). No AI-generated data, users, testimonials or results are presented as real.
+- Antigravity assisted with Android device testing. All thresholds and data sources are cited to their public sources in [docs/ALGORITHM.md](docs/ALGORITHM.md). No AI-generated data, users, testimonials or results are presented as real.
 
 ## Documentation
 

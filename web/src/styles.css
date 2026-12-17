@@ -1200,7 +1200,15 @@ th {
 .dialog-head h2 {
   font-size: 22px;
 }
-.demo-item + .demo-item {
+.demo-list {
+  list-style: none;
+  padding: 0;
+}
+.demo-text-wrap {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.demo-list > li + li {
   border-top: 1px solid var(--line);
 }
 .aws-flow {
