@@ -7,7 +7,7 @@ import { simulateClear, simulateScenario } from './simulate.js';
 import type { Store } from './storage.js';
 import { addMinutesLocal, fromIstLocal, istDate, isValidDate, isValidLocal } from './time.js';
 import type {
-  CityId, FlexHours, ForecastBundle, ForecastResponse, ForecastSnapshot, SavedPlan, Scenario, ShiftSpec, SnapshotHour,
+  CityId, FlexHours, ForecastBundle, ForecastResponse, ForecastSnapshot, ReplanDecision, SavedPlan, Scenario, ShiftSpec, SnapshotHour,
 } from './types.js';
 import { SCENARIOS } from './types.js';
 
@@ -86,6 +86,38 @@ export function validateSnapshot(raw: unknown): ForecastSnapshot | null | string
     source: s.source as ForecastSnapshot['source'], scenario: s.scenario as Scenario, fetchedAt: s.fetchedAt, hours,
     suggestedBreakStart: s.suggestedBreakStart as string | null, highConcernHours: s.highConcernHours as number,
   };
+}
+
+/**
+ * A confirmed Replan decision. A reschedule must pause inside the shift, keep the same working
+ * time, and finish no later than the original shift's end plus the rider's flexibility.
+ */
+export function validateReplan(
+  raw: unknown, shift: ShiftSpec, originalShift: ShiftSpec, flex: number, at: Date,
+): ReplanDecision | null | string {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'object') return 'must be an object';
+  const r = raw as Record<string, unknown>;
+  // The decision time is the server's clock, not the client's.
+  const decidedAt = at.toISOString();
+  if (r.choice === 'adjust_break') return { decidedAt, choice: 'adjust_break' };
+  if (r.choice !== 'reschedule') return 'choice must be adjust_break or reschedule';
+  const start = `${shift.date}T${String(shift.startHour).padStart(2, '0')}:00`;
+  const end = addMinutesLocal(start, shift.durationHours * 60);
+  const origEnd = addMinutesLocal(
+    `${originalShift.date}T${String(originalShift.startHour).padStart(2, '0')}:00`, originalShift.durationHours * 60);
+  const h = Number(r.pauseHours);
+  if (!Number.isInteger(h) || h < 1 || h > 3 || h > flex) return 'pauseHours must be a whole number within the flexibility';
+  if (!isValidLocal(r.pauseStart) || !r.pauseStart.endsWith(':00')) return 'pauseStart must be a whole hour (IST)';
+  if (r.pauseStart <= start || r.pauseStart >= end) return 'pauseStart must be inside the shift, after it started';
+  // The client (core/replan.ts) only offers pauses from the next full hour. The server does not
+  // reject a pause that is now in the past, because a later re-save of the same plan (accepting a
+  // forecast update) must keep the decision the rider already made.
+  const resumeAt = addMinutesLocal(r.pauseStart, h * 60);
+  const newEnd = addMinutesLocal(end, h * 60);
+  if (r.resumeAt !== resumeAt || r.newEnd !== newEnd) return 'resumeAt/newEnd must keep the same working time';
+  if (newEnd > addMinutesLocal(origEnd, flex * 60)) return 'finish is later than the flexibility allows';
+  return { decidedAt, choice: 'reschedule', pauseStart: r.pauseStart, pauseHours: h, resumeAt, newEnd };
 }
 
 export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -168,7 +200,7 @@ export function createApi(deps: ApiDeps) {
       bundle = simulated(simulateScenario(scenario, shift, city), true, scenario === 'fog_update' ? ['forecast_revision'] : []);
     } else if (scenario === 'gaps') {
       bundle = simulated(simulateScenario('gaps', shift, city), false, ['air_unavailable', 'visibility_gaps']);
-    } else if (scenario === 'normal' || scenario === 'overnight') {
+    } else if (scenario === 'normal' || scenario === 'overnight' || scenario === 'active') {
       bundle = simulated(simulateScenario(scenario, shift, city), true, []);
     } else {
       try {
@@ -248,7 +280,12 @@ export function createApi(deps: ApiDeps) {
     if (![0, 1, 2, 3].includes(flex)) return 'flexHours must be 0-3';
     const snapshot = validateSnapshot(b.snapshot);
     if (typeof snapshot === 'string') return `snapshot: ${snapshot}`;
-    return { ...plan, version: 2, originalShift, flexHours: flex as FlexHours, ...(snapshot ? { snapshot } : {}) };
+    const replan = validateReplan(b.replan, shift, originalShift, flex, now());
+    if (typeof replan === 'string') return `replan: ${replan}`;
+    return {
+      ...plan, version: 2, originalShift, flexHours: flex as FlexHours,
+      ...(snapshot ? { snapshot } : {}), ...(replan ? { replan } : {}),
+    };
   }
 
   async function plan(req: ApiRequest): Promise<ApiResponse> {

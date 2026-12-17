@@ -1,11 +1,25 @@
 import { useEffect, useRef, useState } from 'react';
 
-/** Current time, re-rendered every 30 s so expired breaks and forecast ages update. */
+/**
+ * Current time, re-rendered every 30 s so expired breaks and forecast ages update. Timers are
+ * throttled or frozen in a background tab, so the clock is also refreshed the moment the page
+ * becomes visible again or regains focus: nothing stale stays actionable after a phone wakes up.
+ */
 export function useNow(intervalMs = 30_000): Date {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), intervalMs);
-    return () => clearInterval(id);
+    const tick = () => setNow(new Date());
+    const id = setInterval(tick, intervalMs);
+    const onVisible = () => { if (document.visibilityState === 'visible') tick(); };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', tick);
+    window.addEventListener('pageshow', tick);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', tick);
+      window.removeEventListener('pageshow', tick);
+    };
   }, [intervalMs]);
   return now;
 }

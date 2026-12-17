@@ -11,6 +11,8 @@ export const DEMOS = [
   { id: 'update', scenario: 'fog', startHour: 6, title: 'demoUpdate', body: 'demoUpdateBody' },
   { id: 'gaps', scenario: 'gaps', startHour: 6, title: 'demoGaps', body: 'demoGapsBody' },
   { id: 'overnight', scenario: 'overnight', startHour: 22, title: 'demoOvernight', body: 'demoOvernightBody' },
+  // startHour is ignored: the app starts this shift two hours before the current hour.
+  { id: 'active', scenario: 'active', startHour: 0, title: 'demoActive', body: 'demoActiveBody' },
 ] as const satisfies readonly { id: string; scenario: Scenario; startHour: number; title: MsgKey; body: MsgKey }[];
 
 export function DemoPicker({ t, active, onPick, onLive }: {
@@ -20,9 +22,10 @@ export function DemoPicker({ t, active, onPick, onLive }: {
   return (
     <Dialog.Root>
       <Dialog.Trigger asChild>
-        <button className={`chip ${sim ? 'chip-sim' : ''}`} aria-label={sim ? t('demoActiveLabel') : t('demoOpen')}>
+        <button className={`chip chip-demo ${sim ? 'chip-sim' : ''}`} aria-label={sim ? t('demoActiveLabel') : t('demoOpen')}
+          title={sim ? t('simulatedTag') : t('demoShort')}>
           <FlaskConical size={16} aria-hidden />
-          <span>{sim ? t('simulatedTag') : t('demoShort')}</span>
+          <span className="chip-label">{sim ? t('simulatedTag') : t('demoShort')}</span>
         </button>
       </Dialog.Trigger>
       <Dialog.Portal>

@@ -1,7 +1,7 @@
 import { AlertTriangle, ArrowRight, Check, Coffee, Eye, Pencil, RefreshCw, Thermometer, Wind } from 'lucide-react';
 import { CITIES } from '../../../core/cities';
 import { usAqiCategory } from '../../../core/thresholds';
-import type { CandidateResult, CityId, ForecastResponse, HourAssessment, OptimizerResult, SavedPlan, ShiftAnalysis, ShiftSpec } from '../../../core/types';
+import type { CandidateResult, CityId, ForecastResponse, HourAssessment, OptimizerResult, SavedPlan, ShiftAnalysis, ShiftSpec, ForecastChangeReport } from '../../../core/types';
 import type { ApiError } from '../api';
 import type { T } from '../App';
 import { ageMinutes, fmtDay, fmtInstantTime, fmtTemp, fmtTime, fmtVisibility, fmtWind } from '../format';
@@ -79,7 +79,7 @@ export function Hero(p: {
   lang: Lang; t: T; now: Date; city: CityId; data: ForecastResponse | null; derived: Derived | null;
   loading: boolean; error: ApiError['code'] | null; tooOld: boolean; offline: boolean;
   chosenBreak: string | null; customBreak: string | null; breakMin: number; saving: boolean; isSaved: boolean;
-  savedPlan: SavedPlan | null;
+  savedPlan: SavedPlan | null; update?: ForecastChangeReport | null;
   onSave: () => void; onRetry: () => void; onCompare: () => void; onEdit: () => void; onUseSuggested: () => void;
 }) {
   const { t, lang, data, derived } = p;
@@ -218,7 +218,7 @@ export function Hero(p: {
           disabled={p.saving || p.isSaved || !p.chosenBreak || p.loading}>
           {p.isSaved ? <><Check size={18} aria-hidden /> {t('savedOk')}</> : p.saving ? t('saving') : t('savePlan')}
         </button>
-        <Voice lang={lang} t={t} analysis={a} opt={opt} simulated={data.data.source === 'simulated'} />
+        <Voice lang={lang} t={t} analysis={a} opt={opt} simulated={data.data.source === 'simulated'} update={p.update ?? null} />
       </div>
     </div>
   );

@@ -1,9 +1,9 @@
 import { Pause, Play, Square, Volume2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { OptimizerResult, ShiftAnalysis } from '../../../core/types';
+import type { ForecastChangeReport, OptimizerResult, ShiftAnalysis } from '../../../core/types';
 import type { T } from '../App';
 import type { Lang } from '../i18n';
-import { buildBriefing } from '../lib/briefing';
+import { briefingSpeech, buildBriefing } from '../lib/briefing';
 
 const supported = () => typeof window !== 'undefined' && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
 
@@ -19,10 +19,11 @@ function pickVoice(lang: Lang): SpeechSynthesisVoice | null {
  * "Listen to my shift": speaks a briefing built from calculated data. No microphone, never
  * autoplays, and always shows the same text as a fallback.
  */
-export function Voice({ lang, t, analysis, opt, simulated }: {
-  lang: Lang; t: T; analysis: ShiftAnalysis; opt: OptimizerResult; simulated: boolean;
+export function Voice({ lang, t, analysis, opt, simulated, update = null }: {
+  lang: Lang; t: T; analysis: ShiftAnalysis; opt: OptimizerResult; simulated: boolean; update?: ForecastChangeReport | null;
 }) {
-  const lines = useMemo(() => buildBriefing(lang, analysis, opt, simulated), [lang, analysis, opt, simulated]);
+  const briefing = useMemo(() => buildBriefing(lang, analysis, opt, simulated, update), [lang, analysis, opt, simulated, update]);
+  const speech = briefingSpeech(briefing);
   const [state, setState] = useState<'idle' | 'playing' | 'paused'>('idle');
   const [open, setOpen] = useState(false);
   const [noVoice, setNoVoice] = useState(false);
@@ -43,7 +44,7 @@ export function Voice({ lang, t, analysis, opt, simulated }: {
     const voice = pickVoice(lang);
     if (!voice) { setNoVoice(true); return; }
     synth.cancel();
-    const u = new SpeechSynthesisUtterance(lines.join(' '));
+    const u = new SpeechSynthesisUtterance(speech);
     u.voice = voice;
     u.lang = voice.lang;
     u.rate = 0.95;
@@ -83,7 +84,13 @@ export function Voice({ lang, t, analysis, opt, simulated }: {
         <div className="voice-text" role="region" aria-label={t('briefingText')}>
           {noVoice && <p className="small warn-text">{t(supported() ? 'noVoiceForLang' : 'noSpeech')}</p>}
           <p className="small muted">{t('dontUseWhileRiding')}</p>
-          <p>{lines.join(' ')}</p>
+          {briefing.intro && <p className="small"><strong>{briefing.intro}</strong></p>}
+          <dl className="briefing">
+            {briefing.sections.map((sec) => (
+              <div key={sec.id}><dt>{sec.title}</dt><dd>{sec.text}</dd></div>
+            ))}
+          </dl>
+          <p className="small muted">{briefing.outro}</p>
           <button className="btn-link" onClick={() => { stop(); setOpen(false); }}>{t('hideText')}</button>
         </div>
       )}

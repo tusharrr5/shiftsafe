@@ -83,20 +83,22 @@ export interface OptimizeOptions {
   flexHours: FlexHours;
 }
 
-export function evaluateCandidate(
-  points: HourPoint[], original: ShiftSpec, offsetHours: number, opts: OptimizeOptions,
-): CandidateResult {
-  const shift = shiftAtOffset(original, offsetHours);
-  const slots = shiftSlots(shift);
-  const byTime = new Map(points.map((p) => [p.time, p]));
-  const analysis = analyzeShift(points, shift, { now: opts.now, breakMinutes: opts.breakMinutes });
-  const hours = slots.map((t) => assessHour(byTime.get(t) ?? emptyPoint(t), opts.now));
-  const usable = hours.map(isUsable);
-  const coverage = usable.filter(Boolean).length / hours.length;
-  const worked = workedFractions(slots, analysis.suggestion.start, opts.breakMinutes);
+export interface HourSetScore {
+  coverage: number;
+  highConcernHours: number;
+  lowVisibilityHours: number;
+  longestDifficultRun: number;
+  conditionScore: number;
+  usable: boolean[];
+}
 
-  // Score only usable hours, then scale to the full shift so a shift with gaps cannot look
-  // better just because it has fewer observations. Ranking also requires comparable coverage.
+/**
+ * Scores any run of hours (a whole shift, or only the hours still to work). Only usable hours are
+ * scored, then scaled to the full worked weight, so gaps can never make a set of hours look calmer.
+ */
+export function scoreHours(hours: HourAssessment[], worked: number[]): HourSetScore {
+  const usable = hours.map(isUsable);
+  const coverage = hours.length ? usable.filter(Boolean).length / hours.length : 0;
   let raw = 0;
   let weight = 0;
   hours.forEach((h, i) => {
@@ -110,6 +112,28 @@ export function evaluateCandidate(
   const conditionScore = weight > 0
     ? Math.round(((raw / weight) * totalWeight + Math.max(0, run - 1)) * 10) / 10
     : 0;
+  return {
+    coverage: Math.round(coverage * 100) / 100,
+    highConcernHours: high.filter(Boolean).length,
+    lowVisibilityHours: hours.filter((h) => h.point.visibilityM !== null && h.point.visibilityM < 1000).length,
+    longestDifficultRun: run,
+    conditionScore,
+    usable,
+  };
+}
+
+export function evaluateCandidate(
+  points: HourPoint[], original: ShiftSpec, offsetHours: number, opts: OptimizeOptions,
+): CandidateResult {
+  const shift = shiftAtOffset(original, offsetHours);
+  const slots = shiftSlots(shift);
+  const byTime = new Map(points.map((p) => [p.time, p]));
+  const analysis = analyzeShift(points, shift, { now: opts.now, breakMinutes: opts.breakMinutes });
+  const hours = slots.map((t) => assessHour(byTime.get(t) ?? emptyPoint(t), opts.now));
+  const worked = workedFractions(slots, analysis.suggestion.start, opts.breakMinutes);
+  const sc = scoreHours(hours, worked);
+  const usable = sc.usable;
+  const coverage = sc.coverage;
 
   const lastPoint = points.length ? points[points.length - 1]!.time : null;
   const beyond = !lastPoint || slots[slots.length - 1]! > lastPoint || slots[0]! < points[0]!.time;
@@ -122,11 +146,11 @@ export function evaluateCandidate(
     start: slots[0]!,
     end: addMinutesLocal(slots[0]!, shift.durationHours * 60),
     isOriginal: offsetHours === 0,
-    highConcernHours: high.filter(Boolean).length,
-    lowVisibilityHours: hours.filter((h) => h.point.visibilityM !== null && h.point.visibilityM < 1000).length,
-    longestDifficultRun: run,
-    coverage: Math.round(coverage * 100) / 100,
-    conditionScore,
+    highConcernHours: sc.highConcernHours,
+    lowVisibilityHours: sc.lowVisibilityHours,
+    longestDifficultRun: sc.longestDifficultRun,
+    coverage,
+    conditionScore: sc.conditionScore,
     minVisibilityM: minOf(hours.map((h) => h.point.visibilityM)),
     minApparentC: minOf(hours.map((h) => h.point.apparentC)),
     maxGustKmh: maxOf(hours.map((h) => h.point.gustKmh)),
@@ -157,6 +181,21 @@ export function optimizeShift(points: HourPoint[], shift: ShiftSpec, opts: Optim
   const candidates = offsets.map((o) => evaluateCandidate(points, shift, o, opts));
   const original = candidates.find((c) => c.isOriginal)!;
 
+  // Once the shift has begun, moving it would move completed work into the future. Replan
+  // (core/replan.ts) handles the remaining hours instead.
+  const underway = fromIstLocal(original.start).getTime() <= opts.now.getTime();
+  for (const c of candidates) {
+    if (c.isOriginal || !c.eligible) continue;
+    if (underway) {
+      c.eligible = false;
+      c.excludedReason = 'shift_underway';
+    } else if (c.coverage < original.coverage) {
+      // Fewer known hours could make a start time look calmer only because hours are unknown.
+      c.eligible = false;
+      c.excludedReason = 'less_data';
+    }
+  }
+
   const limitations: Limitation[] = [
     'heuristic_not_risk', 'city_level', 'model_forecast', 'hourly_resolution', 'sheltered_break_assumed', 'air_rolling_average',
   ];
@@ -185,9 +224,10 @@ export function optimizeShift(points: HourPoint[], shift: ShiftSpec, opts: Optim
     return result(original, { code: 'unreliable_coverage' }, false);
   }
   if (opts.flexHours === 0) return result(original, { code: 'fixed_shift' }, true);
+  if (underway) return result(original, { code: 'shift_underway' }, true);
 
   // Only alternatives with at least the original's data coverage are comparable.
-  const comparable = candidates.filter((c) => c.isOriginal || (c.eligible && c.coverage >= original.coverage));
+  const comparable = candidates.filter((c) => c.isOriginal || c.eligible);
   if (comparable.length === 1) return result(original, { code: 'no_alternatives' }, true);
 
   const best = [...comparable].sort(rankCandidates)[0]!;

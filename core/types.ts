@@ -10,8 +10,8 @@ export type DataSource = 'live' | 'cache' | 'stale' | 'simulated';
  * normal winter morning, dense fog, a later "revision" of the fog forecast (to demo change
  * detection), missing data, and an overnight shift with fog after midnight.
  */
-export type Scenario = 'live' | 'normal' | 'fog' | 'fog_update' | 'gaps' | 'overnight';
-export const SCENARIOS: Scenario[] = ['live', 'normal', 'fog', 'fog_update', 'gaps', 'overnight'];
+export type Scenario = 'live' | 'normal' | 'fog' | 'fog_update' | 'gaps' | 'overnight' | 'active';
+export const SCENARIOS: Scenario[] = ['live', 'normal', 'fog', 'fog_update', 'gaps', 'overnight', 'active'];
 
 /**
  * One forecast hour. `time` is IST wall-clock, "YYYY-MM-DDTHH:00" (Asia/Kolkata, UTC+05:30).
@@ -128,7 +128,14 @@ export interface ForecastResponse {
 
 export type FlexHours = 0 | 1 | 2 | 3;
 
-export type CandidateExclusion = 'started' | 'beyond_forecast' | 'insufficient_coverage';
+/**
+ * Why a start time cannot be chosen:
+ * started: it would already have begun · beyond_forecast: outside the forecast window ·
+ * insufficient_coverage: under 75% usable data · less_data: less usable data than the original
+ * (so it could look calmer only because hours are unknown) · shift_underway: the original shift has
+ * begun, and completed work must never move into the future (use Replan instead).
+ */
+export type CandidateExclusion = 'started' | 'beyond_forecast' | 'insufficient_coverage' | 'less_data' | 'shift_underway';
 
 export interface CandidateResult {
   /** Whole hours relative to the requested start (negative = earlier). */
@@ -160,7 +167,7 @@ export interface CandidateResult {
 
 export type OptimizerExplanation =
   | { code: 'shift_later' | 'shift_earlier'; hours: number; avoidedHigh: number; avoidedLowVis: number; scoreDrop: number }
-  | { code: 'keep_no_improvement' | 'keep_best' | 'fixed_shift' | 'unreliable_coverage' | 'no_alternatives' };
+  | { code: 'keep_no_improvement' | 'keep_best' | 'fixed_shift' | 'unreliable_coverage' | 'no_alternatives' | 'shift_underway' };
 
 export type Limitation =
   | 'city_level' | 'model_forecast' | 'hourly_resolution' | 'sheltered_break_assumed'
@@ -206,6 +213,18 @@ export interface ForecastSnapshot {
   highConcernHours: number;
 }
 
+/** A rider-confirmed change to a shift that was already underway (ShiftSafe Replan). */
+export interface ReplanDecision {
+  /** When the rider confirmed it (ISO instant). */
+  decidedAt: string;
+  choice: 'adjust_break' | 'reschedule';
+  /** reschedule only: the rider stops at pauseStart and resumes pauseHours later. */
+  pauseStart?: string;
+  pauseHours?: number;
+  resumeAt?: string;
+  newEnd?: string;
+}
+
 export interface SavedPlan {
   cityId: CityId;
   scenario: Scenario;
@@ -219,6 +238,8 @@ export interface SavedPlan {
   originalShift?: ShiftSpec;
   flexHours?: FlexHours;
   snapshot?: ForecastSnapshot;
+  /** Set when the rider confirmed a Replan change during the shift. */
+  replan?: ReplanDecision;
 }
 
 export interface HourChange {

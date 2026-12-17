@@ -10,6 +10,7 @@
 | `core/thresholds.ts`, `core/analysis.ts` | Hour cues, shift analysis, break suggestion, break validity |
 | `core/optimizer.ts`, `core/comparison.ts` | Candidate evaluation, ranking, explanation, differences |
 | `core/forecastChanges.ts` | Snapshots and saved-plan comparison |
+| `core/replan.ts` | ShiftSafe Replan for a shift already underway (remaining hours only) |
 | `core/simulate.ts` | Deterministic demo scenarios |
 | `core/api.ts` | Router, validation, sessions, plans, forecast cache, structured logs |
 | `core/refresh.ts` | Scheduled cache refresh with a lock |

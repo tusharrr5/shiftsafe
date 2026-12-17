@@ -12,9 +12,11 @@ time can move, whether starting an hour or two earlier or later would avoid the 
 - An **hour-by-hour shift view** of visibility, feels-like temperature, gusts, PM2.5 and US AQI, where each flagged hour shows the exact rule it crossed (for example "below 200 m, the IMD dense-fog range").
 - A **practical break suggestion** that never starts in the past and avoids the first and last hour.
 - The **Adaptive Shift Optimizer**: for a rider with ±1 to ±3 hours of flexibility, it evaluates every whole-hour start that keeps the same working hours. It ranks them with a published rule (fewer high-concern hours → lower condition score → smaller change → earlier start), and recommends a move only when it clearly helps. Missing data is never treated as calm.
-- An **original vs suggested comparison**: a shift map, a what-if slider, side-by-side cards and only the differences that matter.
+- An **original vs suggested comparison** that leads with the most important improvement, both times, a compact before/after hour strip and the counts that changed, with the assumptions stated. A shift map, a what-if slider and side-by-side cards are one tap away. Unavailable start times are marked and can't be chosen.
+- **ShiftSafe Replan** for a shift already underway: it judges only the hours not yet worked and offers to keep the schedule, move the remaining break, or pause and finish later within the rider's own flexibility. Every change needs a confirmation, and completed work or past breaks never move.
+- A one-question **quick setup** (Fixed, Flexible, Already working) instead of onboarding.
 - **Forecast change detection** for saved plans, which never compares simulated data with real data.
-- A **Hindi voice briefing** (on request only), an **offline mode** that labels old data and never caches API responses in the service worker, and a **shareable summary**.
+- A **Hindi voice briefing** in five short sections (on request only), an **offline mode** that labels old data and never caches API responses in the service worker, and a **shareable summary**.
 
 **Honesty by design.** Every screen shows the data source and IST fetch time. Stale data is labelled, and data over 6
 hours old is not used for advice. Demo scenarios carry a SIMULATED tag everywhere. The condition score is described as a
@@ -35,8 +37,8 @@ store, so `npm run dev` needs no AWS credentials.
 exercised locally. Deployment steps and a verification checklist are in `docs/AWS_DEPLOYMENT.md`.
 
 **Quality.**
-- 101 unit and API tests (optimizer ranking and tie-breaks, coverage rules, overnight shifts, in-progress and expired breaks, forecast changes, simulation isolation, session isolation, scheduled refresh lock and retry).
-- 16 Playwright browser tests at six viewports from 320 px to 1440 px, in English and Hindi.
+- 146 unit and API tests (optimizer ranking and tie-breaks, coverage rules, overnight shifts, in-progress and expired breaks, forecast changes, Replan, stale-check and save guards, simulation isolation, session isolation, scheduled refresh lock and retry, and the same results under four device timezones).
+- 24 Playwright browser tests at six viewports from 320 px to 1440 px, in English and Hindi, including a WCAG AA contrast check on the break recommendation.
 - Typecheck, tests and the production build all pass.
 
 **Data.** Weather data by Open-Meteo.com (CC BY 4.0). Air quality: Open-Meteo using Copernicus Atmosphere Monitoring

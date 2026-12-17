@@ -4,6 +4,8 @@
  * Usage: npm run build:lambda && npm run invoke:lambda
  */
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
+import { replanShift } from '../core/replan';
+import { addMinutesLocal, toIstLocal } from '../core/time';
 
 process.env.STORAGE = 'memory';
 const bundlePath = '../dist/lambda/index.mjs';
@@ -49,3 +51,27 @@ const saved = JSON.parse(String(get.body)).plan;
 console.log('plan get', get.statusCode, 'version=', saved.version, 'shift=', saved.shift, 'break=', saved.breakStart);
 const other = await handler(event('GET', '/api/plan', {}, undefined, 'x'.repeat(43)));
 console.log('other session', other.statusCode);
+
+// Replan: a shift that started two hours ago (deterministic "active" demo), through the real handler.
+const nowIst = toIstLocal(new Date());
+const activeStart = addMinutesLocal(`${nowIst.slice(0, 13)}:00`, -120);
+const activeShift = { date: activeStart.slice(0, 10), startHour: Number(activeStart.slice(11, 13)), durationHours: 8 };
+const afc = JSON.parse(String((await handler(event('GET', '/api/forecast', {
+  city: 'ghaziabad', date: activeShift.date, start: String(activeShift.startHour), hours: '8', scenario: 'active', breakMin: '30', flex: '0',
+}))).body));
+const rp = replanShift({
+  shift: activeShift, originalShift: activeShift, flexHours: 2, breakStart: afc.analysis.suggestion.start, breakMinutes: 30,
+  points: afc.points, now: new Date(), forecast: { source: afc.data.source, fetchedAt: afc.data.fetchedAt },
+});
+const opt3 = rp.reschedule.find((o) => o.pauseHours === rp.recommendedPauseHours);
+console.log('replan', rp.status, 'elapsed=', rp.elapsedMinutes, 'min, remaining high-concern=', rp.remaining?.highConcernHours,
+  'pause option=', opt3 ? `${opt3.pauseStart} -> ${opt3.resumeAt}, ends ${opt3.newEnd}` : 'none');
+if (opt3) {
+  const rput = await handler(event('PUT', '/api/plan', {}, {
+    version: 2, cityId: 'ghaziabad', scenario: 'active', shift: activeShift, originalShift: activeShift, flexHours: 2,
+    breakStart: afc.analysis.suggestion.start, breakMinutes: 30,
+    replan: { choice: 'reschedule', pauseStart: opt3.pauseStart, pauseHours: opt3.pauseHours, resumeAt: opt3.resumeAt, newEnd: opt3.newEnd },
+  }, s.token));
+  const back = JSON.parse(String((await handler(event('GET', '/api/plan', {}, undefined, s.token))).body)).plan;
+  console.log('replan put', rput.statusCode, 'stored=', back.replan?.choice, back.replan?.pauseStart, '->', back.replan?.newEnd);
+}

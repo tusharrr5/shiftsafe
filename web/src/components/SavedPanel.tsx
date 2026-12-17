@@ -6,6 +6,8 @@ import type { ForecastChangeReport, HourChange, SavedPlan } from '../../../core/
 import type { PlanState, T } from '../App';
 import { fmtDay, fmtInstantTime, fmtPm, fmtTemp, fmtTime, fmtVisibility, fmtWind } from '../format';
 import type { Lang, MsgKey } from '../i18n';
+import type { ReplanResult } from '../../../core/replan';
+import { Replan, type ReplanChoice } from './Replan';
 
 function changeText(c: HourChange, t: T, lang: Lang): string {
   const fmt = (v: number | null) => {
@@ -28,6 +30,8 @@ export function planSummaryText(plan: SavedPlan, t: T, lang: Lang): string {
 
 export function SavedPanel(p: {
   lang: Lang; t: T; now: Date; state: PlanState; report: ForecastChangeReport | null; checking: boolean;
+  replan: (Omit<ReplanResult, 'status'> & { status: ReplanResult['status'] | 'loading' }) | null; saving: boolean;
+  onBreakTaken: (v: boolean | null) => void; onReplan: (c: ReplanChoice) => void; onReplanKeep: () => void;
   onRetryLoad: () => void; onCheck: (p: SavedPlan) => void; onSimulateUpdate: (p: SavedPlan) => void;
   onAccept: () => void; onDismiss: () => void; onDelete: () => void; onOpen: (p: SavedPlan) => void;
 }) {
@@ -102,6 +106,15 @@ export function SavedPanel(p: {
           <div><dt>{t('savedForecastLabel')}</dt><dd>{t('legacyPlan')}</dd></div>
         )}
       </dl>
+
+      {p.replan && p.replan.status === 'loading' && (
+        <p className="small muted" aria-busy="true">{t('rp_loading')}</p>
+      )}
+      {p.replan && (p.replan.status === 'active' || p.replan.status === 'unavailable') && (
+        <Replan r={p.replan as ReplanResult} plan={plan} t={t} lang={lang} checking={p.checking} saving={p.saving}
+          onBreakTaken={p.onBreakTaken} onConfirm={p.onReplan} onKeep={p.onReplanKeep} onRetry={() => p.onCheck(plan)} />
+      )}
+      {p.replan && p.replan.status === 'finished' && <p className="small muted">{t('rp_finished')}</p>}
 
       {r && (
         <div className={`change-report st-${r.status}`} role="status">
