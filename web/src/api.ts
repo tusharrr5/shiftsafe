@@ -26,10 +26,10 @@ async function request<T>(path: string, init: RequestInit = {}, timeoutMs = 1500
   return (await res.json()) as T;
 }
 
-export function getForecast(p: { city: CityId; shift: ShiftSpec; scenario: Scenario; breakMin: number }) {
+export function getForecast(p: { city: CityId; shift: ShiftSpec; scenario: Scenario; breakMin: number; flex: number }) {
   const q = new URLSearchParams({
     city: p.city, date: p.shift.date, start: String(p.shift.startHour), hours: String(p.shift.durationHours),
-    scenario: p.scenario, breakMin: String(p.breakMin),
+    scenario: p.scenario, breakMin: String(p.breakMin), flex: String(p.flex),
   });
   return request<ForecastResponse>(`/api/forecast?${q}`);
 }

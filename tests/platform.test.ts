@@ -46,11 +46,14 @@ describe('DynamoDB adapter', () => {
     expect(new Set(sent.map((s) => s.name))).toEqual(new Set(['PutCommand', 'GetCommand', 'DeleteCommand']));
   });
 
-  it('IAM policy in template.yaml grants exactly those three actions', () => {
+  it('IAM policy in template.yaml grants exactly those three actions to each function', () => {
     const tpl = readFileSync('template.yaml', 'utf8');
     const actions = [...tpl.matchAll(/- (dynamodb:\w+)/g)].map((m) => m[1]);
-    expect(actions.sort()).toEqual(['dynamodb:DeleteItem', 'dynamodb:GetItem', 'dynamodb:PutItem']);
-    expect(tpl).not.toMatch(/DynamoDBCrudPolicy|dynamodb:\*|dynamodb:Scan/);
+    // Two functions (API + scheduled refresh), each with the same three item-level actions.
+    expect(new Set(actions)).toEqual(new Set(['dynamodb:DeleteItem', 'dynamodb:GetItem', 'dynamodb:PutItem']));
+    expect(actions).toHaveLength(6);
+    expect(tpl).not.toMatch(/DynamoDBCrudPolicy|dynamodb:\*|dynamodb:Scan|dynamodb:Query/);
+    expect(tpl).toMatch(/Default: DISABLED/); // scheduled refresh is off until deployment is approved
   });
 });
 

@@ -5,7 +5,13 @@ export type CityId = 'ghaziabad' | 'noida' | 'delhi';
 /** live = real Open-Meteo data fetched for this request (or a fresh cache of it). */
 export type DataSource = 'live' | 'cache' | 'stale' | 'simulated';
 
-export type Scenario = 'live' | 'fog' | 'gaps';
+/**
+ * live = real Open-Meteo forecast. Everything else is deterministic SIMULATED demo data:
+ * normal winter morning, dense fog, a later "revision" of the fog forecast (to demo change
+ * detection), missing data, and an overnight shift with fog after midnight.
+ */
+export type Scenario = 'live' | 'normal' | 'fog' | 'fog_update' | 'gaps' | 'overnight';
+export const SCENARIOS: Scenario[] = ['live', 'normal', 'fog', 'fog_update', 'gaps', 'overnight'];
 
 /**
  * One forecast hour. `time` is IST wall-clock, "YYYY-MM-DDTHH:00" (Asia/Kolkata, UTC+05:30).
@@ -82,6 +88,8 @@ export interface BreakSuggestion {
   minutes: number;
   /** Why this hour, versus the rest of the shift. */
   comparisons: Comparison[];
+  /** True when the hour was already in progress, so the break starts at the next 5-minute mark, not in the past. */
+  inProgress: boolean;
   /** Code explaining a none/mid_shift outcome. */
   note: 'similar_conditions' | 'insufficient_data' | 'shift_over' | 'short_shift' | null;
 }
@@ -107,14 +115,127 @@ export interface ForecastResponse {
   analysis: ShiftAnalysis;
   /** Fog demo only: the same shift's advice without the simulated fog, for comparison. */
   baseline?: BreakSuggestion;
+  /**
+   * Hourly points covering the shift ± 3 h, so the client can re-run the optimizer and
+   * what-if comparisons locally without another request.
+   */
+  points: HourPoint[];
+  optimizer: OptimizerResult;
   generatedAt: string;
+}
+
+/* ---------------- Adaptive Shift Optimizer ---------------- */
+
+export type FlexHours = 0 | 1 | 2 | 3;
+
+export type CandidateExclusion = 'started' | 'beyond_forecast' | 'insufficient_coverage';
+
+export interface CandidateResult {
+  /** Whole hours relative to the requested start (negative = earlier). */
+  offsetHours: number;
+  shift: ShiftSpec;
+  start: string;
+  end: string;
+  isOriginal: boolean;
+  /** Hours where visibility, feels-like or gusts reach the "needs attention" level. */
+  highConcernHours: number;
+  /** Hours with visibility below 1 km. */
+  lowVisibilityHours: number;
+  /** Longest run of consecutive high-concern hours. */
+  longestDifficultRun: number;
+  /** Share (0–1) of hours with enough data to score. */
+  coverage: number;
+  /** Planning heuristic (not a risk %): lower is better. Scaled to full shift length. */
+  conditionScore: number;
+  minVisibilityM: number | null;
+  minApparentC: number | null;
+  maxGustKmh: number | null;
+  meanPm25: number | null;
+  breakSuggestion: BreakSuggestion;
+  /** Per-hour road-condition level (visibility, feels-like, gusts) for the shift map; 'na' = not enough data. */
+  cellLevels: Record<string, Level | 'na'>;
+  eligible: boolean;
+  excludedReason: CandidateExclusion | null;
+}
+
+export type OptimizerExplanation =
+  | { code: 'shift_later' | 'shift_earlier'; hours: number; avoidedHigh: number; avoidedLowVis: number; scoreDrop: number }
+  | { code: 'keep_no_improvement' | 'keep_best' | 'fixed_shift' | 'unreliable_coverage' | 'no_alternatives' };
+
+export type Limitation =
+  | 'city_level' | 'model_forecast' | 'hourly_resolution' | 'sheltered_break_assumed'
+  | 'air_rolling_average' | 'partial_coverage' | 'heuristic_not_risk';
+
+export interface Difference {
+  metric: 'highConcernHours' | 'lowVisibilityHours' | 'minVisibilityM' | 'minApparentC' | 'maxGustKmh' | 'meanPm25' | 'breakStart';
+  from: number | string | null;
+  to: number | string | null;
+  better: boolean | null;
+}
+
+export interface OptimizerResult {
+  flexHours: FlexHours;
+  original: CandidateResult;
+  recommended: CandidateResult;
+  candidates: CandidateResult[];
+  changedHours: { removed: string[]; added: string[] };
+  differences: Difference[];
+  explanation: OptimizerExplanation;
+  limitations: Limitation[];
+  reliable: boolean;
+}
+
+/* ---------------- Saved plans + forecast change detection ---------------- */
+
+export interface SnapshotHour {
+  time: string;
+  visibilityM: number | null;
+  apparentC: number | null;
+  gustKmh: number | null;
+  pm25: number | null;
+  usAqi: number | null;
+}
+
+/** The minimum forecast summary stored with a plan, to detect later changes. */
+export interface ForecastSnapshot {
+  source: DataSource;
+  scenario: Scenario;
+  fetchedAt: string;
+  hours: SnapshotHour[];
+  suggestedBreakStart: string | null;
+  highConcernHours: number;
 }
 
 export interface SavedPlan {
   cityId: CityId;
   scenario: Scenario;
+  /** The shift the rider chose to work (may be an optimizer alternative). */
   shift: ShiftSpec;
   breakStart: string;
   breakMinutes: number;
   savedAt: string;
+  /** v2 fields — absent on plans saved by v1. */
+  version?: 2;
+  originalShift?: ShiftSpec;
+  flexHours?: FlexHours;
+  snapshot?: ForecastSnapshot;
+}
+
+export interface HourChange {
+  time: string;
+  factor: 'visibility' | 'cold' | 'wind' | 'air';
+  from: number | null;
+  to: number | null;
+  direction: 'worse' | 'better' | 'missing' | 'available';
+}
+
+export interface ForecastChangeReport {
+  status: 'not_comparable' | 'legacy_plan' | 'no_newer' | 'similar' | 'changed';
+  reason: 'simulated_vs_live' | 'different_scenario' | null;
+  savedFetchedAt: string | null;
+  latestFetchedAt: string;
+  changes: HourChange[];
+  breakMove: { from: string | null; to: string | null } | null;
+  highConcernFrom: number | null;
+  highConcernTo: number;
 }

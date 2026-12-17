@@ -29,18 +29,23 @@ const tomorrow = new Date(ist.getTime() + 86_400_000).toISOString().slice(0, 10)
 const health = await handler(event('GET', '/api/health'));
 console.log('health', health.statusCode, health.body);
 
-const fc = await handler(event('GET', '/api/forecast', { city: 'ghaziabad', date: tomorrow, start: '5', hours: '8', scenario: 'fog', breakMin: '30' }));
+const fc = await handler(event('GET', '/api/forecast', { city: 'ghaziabad', date: tomorrow, start: '6', hours: '8', scenario: 'fog', breakMin: '30', flex: '2' }));
 const parsed = JSON.parse(String(fc.body));
-console.log('forecast(fog)', fc.statusCode, 'source=', parsed.data.source, 'break=', parsed.analysis.suggestion.start,
-  'baseline=', parsed.baseline?.start);
+console.log('forecast(fog)', fc.statusCode, 'source=', parsed.data.source, 'break=', parsed.analysis.suggestion.start);
+const opt = parsed.optimizer;
+console.log('optimizer', opt.explanation.code, 'recommended=', opt.recommended.start, '->', opt.recommended.end,
+  'high-concern', opt.original.highConcernHours, '->', opt.recommended.highConcernHours,
+  'candidates=', opt.candidates.length);
 
 const s = JSON.parse(String((await handler(event('POST', '/api/session'))).body));
 const put = await handler(event('PUT', '/api/plan', {}, {
-  cityId: 'ghaziabad', scenario: 'fog', shift: { date: tomorrow, startHour: 5, durationHours: 8 },
-  breakStart: parsed.analysis.suggestion.start, breakMinutes: 30,
+  version: 2, cityId: 'ghaziabad', scenario: 'fog', shift: opt.recommended.shift,
+  originalShift: { date: tomorrow, startHour: 6, durationHours: 8 }, flexHours: 2,
+  breakStart: opt.recommended.breakSuggestion.start, breakMinutes: 30,
 }, s.token));
 console.log('plan put', put.statusCode);
 const get = await handler(event('GET', '/api/plan', {}, undefined, s.token));
-console.log('plan get', get.statusCode, get.body);
+const saved = JSON.parse(String(get.body)).plan;
+console.log('plan get', get.statusCode, 'version=', saved.version, 'shift=', saved.shift, 'break=', saved.breakStart);
 const other = await handler(event('GET', '/api/plan', {}, undefined, 'x'.repeat(43)));
 console.log('other session', other.statusCode);

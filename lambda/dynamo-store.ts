@@ -32,6 +32,25 @@ export class DynamoStore implements Store {
     }));
   }
 
+  /** Conditional PutItem: succeeds only if the item is absent or its TTL has passed. */
+  async putIfAbsent<T>(key: string, value: T, ttlSeconds: number): Promise<boolean> {
+    const now = this.now();
+    const nowS = Math.floor(now.getTime() / 1000);
+    try {
+      await this.doc.send(new PutCommand({
+        TableName: this.table,
+        Item: { pk: key, value, ttl: nowS + ttlSeconds, updatedAt: now.toISOString() },
+        ConditionExpression: 'attribute_not_exists(pk) OR #ttl <= :now',
+        ExpressionAttributeNames: { '#ttl': 'ttl' },
+        ExpressionAttributeValues: { ':now': nowS },
+      }));
+      return true;
+    } catch (e) {
+      if ((e as { name?: string }).name === 'ConditionalCheckFailedException') return false;
+      throw e;
+    }
+  }
+
   async delete(key: string): Promise<void> {
     await this.doc.send(new DeleteCommand({ TableName: this.table, Key: { pk: key } }));
   }

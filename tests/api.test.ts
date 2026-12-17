@@ -175,7 +175,7 @@ describe('anonymous sessions and saved plans', () => {
     expect(bad.status).toBe(400);
     expect((await api(req('PUT', '/api/plan', {}, { ...plan, breakMinutes: 90 }, t))).status).toBe(400);
     expect((await api({ ...req('PUT', '/api/plan', {}, undefined, t), body: '{not json' })).status).toBe(400);
-    expect((await api({ ...req('PUT', '/api/plan', {}, undefined, t), body: 'x'.repeat(5000) })).status).toBe(413);
+    expect((await api({ ...req('PUT', '/api/plan', {}, undefined, t), body: 'x'.repeat(17_000) })).status).toBe(413); // limit is 16 KiB (v2 plans carry a forecast snapshot)
   });
 
   it('expires plans after 7 days and sessions after 30', async () => {

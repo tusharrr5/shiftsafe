@@ -2,10 +2,14 @@ import { createHash, randomBytes } from 'node:crypto';
 import { analyzeShift } from './analysis.js';
 import { CITIES, isCityId } from './cities.js';
 import { fetchForecast, UpstreamError, type FetchLike } from './openmeteo.js';
-import { simulateClear, simulateFog, simulateGaps } from './simulate.js';
+import { optimizeShift } from './optimizer.js';
+import { simulateClear, simulateScenario } from './simulate.js';
 import type { Store } from './storage.js';
 import { addMinutesLocal, fromIstLocal, istDate, isValidDate, isValidLocal } from './time.js';
-import type { CityId, ForecastBundle, ForecastResponse, SavedPlan, Scenario, ShiftSpec } from './types.js';
+import type {
+  CityId, FlexHours, ForecastBundle, ForecastResponse, ForecastSnapshot, SavedPlan, Scenario, ShiftSpec, SnapshotHour,
+} from './types.js';
+import { SCENARIOS } from './types.js';
 
 /** Transport-neutral request/response, adapted from API Gateway (Lambda) or node:http (local). */
 export interface ApiRequest {
@@ -40,8 +44,9 @@ const SESSION_TTL_S = 30 * 24 * 3600;
 const PLAN_TTL_S = 7 * 24 * 3600;
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 const BREAK_MINUTES = [15, 30, 45, 60];
-const SCENARIOS: Scenario[] = ['live', 'fog', 'gaps'];
-const MAX_BODY = 4096;
+const MAX_BODY = 16_384;
+/** Points returned around the shift so the client can re-run what-if comparisons (max flexibility = 3 h). */
+const WINDOW_HOURS = 3;
 
 const json = (status: number, body: unknown): ApiResponse => ({
   status,
@@ -55,9 +60,37 @@ const json = (status: number, body: unknown): ApiResponse => ({
 
 const error = (status: number, code: string, message: string) => json(status, { error: code, message });
 
+const numOrNull = (v: unknown) => v === null || (typeof v === 'number' && Number.isFinite(v));
+
+/** Strict shape check for the forecast summary stored with a plan (bounded size). */
+export function validateSnapshot(raw: unknown): ForecastSnapshot | null | string {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'object') return 'must be an object';
+  const s = raw as Record<string, unknown>;
+  if (!['live', 'cache', 'stale', 'simulated'].includes(s.source as string)) return 'bad source';
+  if (!SCENARIOS.includes(s.scenario as Scenario)) return 'bad scenario';
+  if (typeof s.fetchedAt !== 'string' || Number.isNaN(Date.parse(s.fetchedAt))) return 'bad fetchedAt';
+  if ((s.source === 'simulated') !== (s.scenario !== 'live')) return 'source and scenario disagree';
+  if (!Array.isArray(s.hours) || s.hours.length > 12) return 'hours must be an array of at most 12';
+  const hours: SnapshotHour[] = [];
+  for (const h of s.hours as Record<string, unknown>[]) {
+    if (!isValidLocal(h?.time)) return 'bad hour time';
+    const keys = ['visibilityM', 'apparentC', 'gustKmh', 'pm25', 'usAqi'] as const;
+    if (!keys.every((k) => numOrNull(h[k]))) return 'hour values must be numbers or null';
+    hours.push({ time: h.time, visibilityM: h.visibilityM as number | null, apparentC: h.apparentC as number | null,
+      gustKmh: h.gustKmh as number | null, pm25: h.pm25 as number | null, usAqi: h.usAqi as number | null });
+  }
+  if (s.suggestedBreakStart !== null && !isValidLocal(s.suggestedBreakStart)) return 'bad suggestedBreakStart';
+  if (!Number.isInteger(s.highConcernHours) || (s.highConcernHours as number) < 0) return 'bad highConcernHours';
+  return {
+    source: s.source as ForecastSnapshot['source'], scenario: s.scenario as Scenario, fetchedAt: s.fetchedAt, hours,
+    suggestedBreakStart: s.suggestedBreakStart as string | null, highConcernHours: s.highConcernHours as number,
+  };
+}
+
 export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
-export function parseShift(q: Record<string, string | undefined>, now: Date): ShiftSpec | string {
+export function parseShift(q: Record<string, string | undefined>, now: Date, maxDayOffset = 1): ShiftSpec | string {
   const date = q.date;
   const startHour = Number(q.start);
   const durationHours = Number(q.hours);
@@ -66,7 +99,8 @@ export function parseShift(q: Record<string, string | undefined>, now: Date): Sh
   if (!Number.isInteger(durationHours) || durationHours < 1 || durationHours > 12) return 'hours must be 1-12';
   // The forecast covers yesterday..today+2 (IST); allow shifts starting yesterday, today or tomorrow.
   const today = istDate(now);
-  const allowed = [-1, 0, 1].map((d) => istDate(new Date(fromIstLocal(`${today}T12:00`).getTime() + d * 86_400_000)));
+  const offsets = Array.from({ length: maxDayOffset + 2 }, (_, i) => i - 1);
+  const allowed = offsets.map((d) => istDate(new Date(fromIstLocal(`${today}T12:00`).getTime() + d * 86_400_000)));
   if (!allowed.includes(date)) return `date must be one of ${allowed.join(', ')}`;
   return { date, startHour, durationHours };
 }
@@ -87,15 +121,21 @@ export function createApi(deps: ApiDeps) {
     const key = `FORECAST#${cityId}`;
     const cached = await deps.store.get<ForecastBundle>(key);
     const age = cached ? now().getTime() - new Date(cached.value.fetchedAt).getTime() : Infinity;
-    if (cached && age < cacheMs) return { ...cached.value, source: 'cache' };
+    const ageMin = Number.isFinite(age) ? Math.round(age / 60000) : null;
+    if (cached && age < cacheMs) {
+      log({ event: 'forecast_cache', city: cityId, status: 'hit', ageMin });
+      return { ...cached.value, source: 'cache' };
+    }
     try {
       const fresh = await fetchForecast(CITIES[cityId], deps.fetch, { timeoutMs: deps.upstreamTimeoutMs, now });
       await deps.store.put(key, fresh, staleS);
+      log({ event: 'forecast_cache', city: cityId, status: 'miss_fetched', previousAgeMin: ageMin, notes: fresh.notes });
       return fresh;
     } catch (e) {
       const kind = e instanceof UpstreamError ? e.kind : 'network';
       log({ event: 'upstream_failed', city: cityId, kind });
       if (cached) {
+        log({ event: 'forecast_cache', city: cityId, status: 'stale_served', ageMin });
         return { ...cached.value, source: 'stale', notes: [...cached.value.notes, `refresh_failed_${kind}`] };
       }
       throw e;
@@ -105,11 +145,14 @@ export function createApi(deps: ApiDeps) {
   async function forecast(req: ApiRequest): Promise<ApiResponse> {
     const { city, scenario = 'live' } = req.query;
     if (!isCityId(city)) return error(400, 'bad_city', 'city must be ghaziabad, noida or delhi');
-    if (!SCENARIOS.includes(scenario as Scenario)) return error(400, 'bad_scenario', 'scenario must be live, fog or gaps');
-    const shift = parseShift(req.query, now());
+    if (!SCENARIOS.includes(scenario as Scenario)) return error(400, 'bad_scenario', `scenario must be one of ${SCENARIOS.join(', ')}`);
+    // Saved plans may hold a shift moved past midnight into the day after tomorrow (forecast covers it).
+    const shift = parseShift(req.query, now(), 2);
     if (typeof shift === 'string') return error(400, 'bad_shift', shift);
     const breakMinutes = Number(req.query.breakMin ?? 30);
     if (!BREAK_MINUTES.includes(breakMinutes)) return error(400, 'bad_break', 'breakMin must be 15, 30, 45 or 60');
+    const flex = Number(req.query.flex ?? 0);
+    if (![0, 1, 2, 3].includes(flex)) return error(400, 'bad_flex', 'flex must be 0, 1, 2 or 3 (whole hours)');
 
     const opts = { now: now(), breakMinutes };
     let bundle: ForecastBundle;
@@ -119,12 +162,14 @@ export function createApi(deps: ApiDeps) {
       weatherAvailable: true, airAvailable, notes: ['simulated', ...notes],
     });
 
-    if (scenario === 'fog') {
-      const clear = analyzeShift(simulateClear(shift, city), shift, opts);
-      baseline = clear.suggestion;
-      bundle = simulated(simulateFog(shift, city, clear.suggestion.start), true, []);
+    if (scenario === 'fog' || scenario === 'fog_update') {
+      // "Without fog" comparison: the same shift on the simulated normal morning.
+      baseline = analyzeShift(simulateClear(shift, city), shift, opts).suggestion;
+      bundle = simulated(simulateScenario(scenario, shift, city), true, scenario === 'fog_update' ? ['forecast_revision'] : []);
     } else if (scenario === 'gaps') {
-      bundle = simulated(simulateGaps(shift, city), false, ['air_unavailable', 'visibility_gaps']);
+      bundle = simulated(simulateScenario('gaps', shift, city), false, ['air_unavailable', 'visibility_gaps']);
+    } else if (scenario === 'normal' || scenario === 'overnight') {
+      bundle = simulated(simulateScenario(scenario, shift, city), true, []);
     } else {
       try {
         bundle = await liveBundle(city);
@@ -135,12 +180,22 @@ export function createApi(deps: ApiDeps) {
     }
 
     const { points, ...data } = bundle;
+    const t0 = Date.now();
+    const optimizer = optimizeShift(points, shift, { ...opts, flexHours: flex as FlexHours });
+    log({ event: 'optimizer', city, scenario, flex, candidates: optimizer.candidates.length,
+      eligible: optimizer.candidates.filter((c) => c.eligible).length, result: optimizer.explanation.code,
+      offset: optimizer.recommended.offsetHours, ms: Date.now() - t0 });
+    const start = `${shift.date}T${String(shift.startHour).padStart(2, '0')}:00`;
+    const from = addMinutesLocal(start, -WINDOW_HOURS * 60);
+    const to = addMinutesLocal(start, (shift.durationHours + WINDOW_HOURS) * 60);
     const body: ForecastResponse = {
       city: { id: city, name: CITIES[city].name, nameHi: CITIES[city].nameHi },
       scenario: scenario as Scenario,
       data,
       analysis: analyzeShift(points, shift, opts),
       ...(baseline ? { baseline } : {}),
+      points: points.filter((p) => p.time >= from && p.time < to),
+      optimizer,
       generatedAt: now().toISOString(),
     };
     return json(200, body);
@@ -165,7 +220,8 @@ export function createApi(deps: ApiDeps) {
     if (!isCityId(b.cityId)) return 'bad cityId';
     if (!SCENARIOS.includes(b.scenario as Scenario)) return 'bad scenario';
     const s = b.shift as Record<string, unknown> | undefined;
-    const shift = parseShift({ date: s?.date as string, start: String(s?.startHour), hours: String(s?.durationHours) }, now());
+    // A shift moved by the optimizer may start up to 3 h past midnight on the day after tomorrow.
+    const shift = parseShift({ date: s?.date as string, start: String(s?.startHour), hours: String(s?.durationHours) }, now(), 2);
     if (typeof shift === 'string') return shift;
     if (!isValidLocal(b.breakStart)) return 'breakStart must be YYYY-MM-DDTHH:MM (IST)';
     if (!BREAK_MINUTES.includes(Number(b.breakMinutes))) return 'breakMinutes must be 15, 30, 45 or 60';
@@ -176,10 +232,23 @@ export function createApi(deps: ApiDeps) {
     if (bs < fromIstLocal(shiftStart).getTime() || be > fromIstLocal(shiftEnd).getTime()) {
       return 'break must be inside the shift';
     }
-    return {
+    const plan: SavedPlan = {
       cityId: b.cityId, scenario: b.scenario as Scenario, shift, breakStart: b.breakStart,
       breakMinutes: Number(b.breakMinutes), savedAt: now().toISOString(),
     };
+    if (b.version === undefined) return plan; // v1 client: keep the v1 shape
+    if (b.version !== 2) return 'version must be 2';
+    const o = b.originalShift as Record<string, unknown> | undefined;
+    const originalShift = o
+      ? parseShift({ date: o.date as string, start: String(o.startHour), hours: String(o.durationHours) }, now())
+      : shift;
+    if (typeof originalShift === 'string') return `originalShift: ${originalShift}`;
+    if (originalShift.durationHours !== shift.durationHours) return 'a moved shift must keep the same length';
+    const flex = Number(b.flexHours ?? 0);
+    if (![0, 1, 2, 3].includes(flex)) return 'flexHours must be 0-3';
+    const snapshot = validateSnapshot(b.snapshot);
+    if (typeof snapshot === 'string') return `snapshot: ${snapshot}`;
+    return { ...plan, version: 2, originalShift, flexHours: flex as FlexHours, ...(snapshot ? { snapshot } : {}) };
   }
 
   async function plan(req: ApiRequest): Promise<ApiResponse> {
