@@ -1,23 +1,24 @@
-import { Bookmark, CalendarClock, GitCompareArrows, SlidersHorizontal } from 'lucide-react';
-import type { T } from '../App';
+import { Bookmark, GitCompareArrows, House, SlidersHorizontal } from 'lucide-react';
+import type { MsgKey } from '../i18n';
+import { hrefFor, type Route } from '../lib/router';
+import type { T } from '../lib/shared';
 
-export type Tab = 'shift' | 'plan' | 'compare' | 'saved';
+export const NAV_ITEMS: { id: Route; label: MsgKey; Icon: typeof House }[] = [
+  { id: 'overview', label: 'navOverview', Icon: House },
+  { id: 'plan', label: 'navPlan', Icon: SlidersHorizontal },
+  { id: 'compare', label: 'navCompare', Icon: GitCompareArrows },
+  { id: 'saved', label: 'navSaved', Icon: Bookmark },
+];
 
-export function BottomNav({ t, tab, setTab, hasPlan }: { t: T; tab: Tab; setTab: (t: Tab) => void; hasPlan: boolean }) {
-  const items: { id: Tab; label: string; icon: JSX.Element }[] = [
-    { id: 'shift', label: t('navShift'), icon: <CalendarClock size={22} aria-hidden /> },
-    { id: 'plan', label: t('navPlan'), icon: <SlidersHorizontal size={22} aria-hidden /> },
-    { id: 'compare', label: t('navCompare'), icon: <GitCompareArrows size={22} aria-hidden /> },
-    { id: 'saved', label: t('navSaved'), icon: <Bookmark size={22} aria-hidden fill={hasPlan ? 'currentColor' : 'none'} /> },
-  ];
+/** Phone navigation: four destinations, thumb-reachable, above the home indicator. */
+export function BottomNav({ t, route, hasPlan }: { t: T; route: Route; hasPlan: boolean }) {
   return (
     <nav className="bottom-nav" aria-label={t('navLabel')}>
-      {items.map((i) => (
-        <button key={i.id} className={tab === i.id ? 'active' : ''} aria-current={tab === i.id ? 'page' : undefined}
-          onClick={() => { setTab(i.id); window.scrollTo({ top: 0 }); }}>
-          {i.icon}
-          <span>{i.label}</span>
-        </button>
+      {NAV_ITEMS.map(({ id, label, Icon }) => (
+        <a key={id} href={hrefFor(id)} aria-current={route === id ? 'page' : undefined}>
+          <Icon size={22} aria-hidden fill={id === 'saved' && hasPlan ? 'currentColor' : 'none'} strokeWidth={route === id ? 2.4 : 2} />
+          <span>{t(label)}</span>
+        </a>
       ))}
     </nav>
   );

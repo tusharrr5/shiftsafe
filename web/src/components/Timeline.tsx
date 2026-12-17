@@ -8,7 +8,7 @@ import { ceilToFiveMinutes, compareToShift, isBreakValid, shiftSlots } from '../
 import { levelFor } from '../../../core/thresholds';
 import { addMinutesLocal, fromIstLocal } from '../../../core/time';
 import type { Factor, HourAssessment, HourPoint, ShiftAnalysis } from '../../../core/types';
-import type { T } from '../App';
+import type { T } from '../lib/shared';
 import { fmtHour, fmtPm, fmtTemp, fmtTime, fmtVisibility, fmtWind } from '../format';
 import type { Lang, MsgKey } from '../i18n';
 import { useWidth } from '../lib/hooks';
@@ -98,13 +98,10 @@ export function Timeline({ lang, t, now, points, analysis, chosenBreak, onPickBr
   }
 
   return (
-    <div className="card timeline">
+    <div className="timeline">
       <div className="tl-head">
-        <div>
-          <h2 className="card-title">{t('timelineTitle')}</h2>
-          <p className="hint">{t('timelineHint')}</p>
-        </div>
-        <button className="btn btn-ghost small-btn" onClick={() => setTable(!table)} aria-pressed={table}>
+        <p className="hint">{t('timelineHint')}</p>
+        <button className="btn btn-quiet btn-sm" onClick={() => setTable(!table)} aria-pressed={table}>
           <Table2 size={16} aria-hidden /> {table ? t('showChart') : t('showTable')}
         </button>
       </div>
@@ -147,7 +144,7 @@ export function Timeline({ lang, t, now, points, analysis, chosenBreak, onPickBr
             <svg width={width} height={height} role="img" aria-label={summary}>
               <Group left={margin.left} top={margin.top}>
                 {/* selected shift */}
-                <rect x={x(slots[0]!) ?? 0} y={0} height={innerH} fill="var(--ice)"
+                <rect x={x(slots[0]!) ?? 0} y={0} height={innerH} fill="var(--chart-band)"
                   width={(x(slots[slots.length - 1]!) ?? 0) + x.bandwidth() - (x(slots[0]!) ?? 0)} rx={6} />
                 {/* hours needing attention / missing data */}
                 {view.map((p) => {
@@ -165,14 +162,14 @@ export function Timeline({ lang, t, now, points, analysis, chosenBreak, onPickBr
                       )}
                       {selected === p.time && (
                         <rect x={xs - 2} y={-4} width={x.bandwidth() + 4} height={innerH + 8} rx={6}
-                          fill="none" stroke="var(--navy)" strokeWidth={1.5} />
+                          fill="none" stroke="var(--text)" strokeWidth={1.5} />
                       )}
                     </g>
                   );
                 })}
                 <defs>
                   <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-                    <line x1="0" y1="0" x2="0" y2="6" stroke="#9AA6B8" strokeWidth="2" />
+                    <line x1="0" y1="0" x2="0" y2="6" stroke="var(--na-fg)" strokeWidth="2" />
                   </pattern>
                 </defs>
                 {THRESHOLDS[metric].map((th) => (
@@ -182,13 +179,13 @@ export function Timeline({ lang, t, now, points, analysis, chosenBreak, onPickBr
                   </g>
                 ))}
                 <LinePath<HourPoint> data={view} x={(p) => cx(p.time)} y={(p) => y(valueOf(p, metric) ?? 1)}
-                  defined={(p) => valueOf(p, metric) !== null} stroke="var(--navy)" strokeWidth={2.5} />
+                  defined={(p) => valueOf(p, metric) !== null} stroke="var(--chart-line)" strokeWidth={2.5} />
                 {view.map((p) => {
                   const v = valueOf(p, metric);
                   if (v === null) return null;
                   const lvl = levelOf(metric, v);
                   return <circle key={p.time} cx={cx(p.time)} cy={y(v)} r={4.5}
-                    fill={lvl === 2 ? 'var(--attn)' : lvl === 1 ? 'var(--amber)' : 'var(--surface)'} stroke="var(--navy)" strokeWidth={1.5} />;
+                    fill={lvl === 2 ? 'var(--attn)' : lvl === 1 ? 'var(--amber)' : 'var(--surface)'} stroke="var(--chart-line)" strokeWidth={1.5} />;
                 })}
                 {breakX !== null && (
                   <g>
@@ -279,7 +276,7 @@ function HourDetail({ h, analysis, lang, t, now, chosenBreak, onPickBreak }: {
         {h.missing.length > 0 && <li className="r-missing">{t('missingFactors', { list: h.missing.map((f) => t(`m_${f}` as MsgKey)).join(', ') })}</li>}
       </ul>
       {canBreak && (
-        <button className="btn btn-secondary" onClick={() => onPickBreak(start)}>
+        <button className="btn btn-quiet" onClick={() => onPickBreak(start)}>
           <Coffee size={16} aria-hidden /> {t('breakHere')}
         </button>
       )}

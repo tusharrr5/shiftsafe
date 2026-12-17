@@ -1,7 +1,7 @@
 import { Pause, Play, Square, Volume2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ForecastChangeReport, OptimizerResult, ShiftAnalysis } from '../../../core/types';
-import type { T } from '../App';
+import type { T } from '../lib/shared';
 import type { Lang } from '../i18n';
 import { briefingSpeech, buildBriefing } from '../lib/briefing';
 
@@ -69,15 +69,15 @@ export function Voice({ lang, t, analysis, opt, simulated, update = null }: {
     <div className="voice">
       <div className="voice-controls">
         {state === 'playing' ? (
-          <button className="btn btn-secondary" onClick={pause}><Pause size={18} aria-hidden /> {t('pause')}</button>
+          <button className="btn btn-quiet" onClick={pause}><Pause size={18} aria-hidden /> {t('pause')}</button>
         ) : (
-          <button className="btn btn-secondary" onClick={play}>
+          <button className="btn btn-quiet" onClick={play}>
             {state === 'paused' ? <Play size={18} aria-hidden /> : <Volume2 size={18} aria-hidden />}
             {state === 'paused' ? t('resume') : t('listen')}
           </button>
         )}
         {state !== 'idle' && (
-          <button className="btn btn-ghost" onClick={stop} aria-label={t('stop')}><Square size={16} aria-hidden /> {t('stop')}</button>
+          <button className="btn btn-quiet" onClick={stop} aria-label={t('stop')}><Square size={16} aria-hidden /> {t('stop')}</button>
         )}
       </div>
       {open && (
